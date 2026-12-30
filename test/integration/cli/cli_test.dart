@@ -1,12 +1,16 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:omnydrive/omnydrive.dart'
     show
         ContentServer,
         FileDriveRegistry,
         FileMountRegistry,
+        HttpContentSource,
         HubServer,
-        LocalDriveHub;
+        LocalDriveHub,
+        ProviderException;
 import 'package:omnydrive/omnydrive_cli.dart';
 import 'package:omnyhub/omnyhub.dart' show OmnyHub;
 import 'package:path/path.dart' as p;
@@ -341,6 +345,77 @@ void main() {
     final empty = await TempDir.create('omnydrive_cli_empty_');
     addTearDown(empty.cleanup);
     expect(await cli(empty.path, ['drives']), 1);
+  });
+
+  group('serve-content --max-upload-mb', () {
+    test('refuses what is not a whole number above 0', () async {
+      for (final value in ['0', '-1', '1.5', 'many']) {
+        expect(
+          await cli(stateA.path, ['serve-content', '--max-upload-mb=$value']),
+          64,
+          reason: value,
+        );
+      }
+    });
+
+    test('limits the uploads of a running server', () async {
+      final src = await TempDir.create('omnydrive_cli_src_');
+      addTearDown(src.cleanup);
+      await cli(stateA.path, [
+        'login',
+        ...['--hub', hubUrl, '--id', 'alpha', '--serve-url', contentUrl],
+      ]);
+      await cli(stateA.path, ['publish', src.path, '--name', 'docs']);
+
+      // It serves until it is interrupted, so it needs a process of its own.
+      final process = await Process.start(Platform.resolvedExecutable, [
+        ...['bin/omnydrive.dart', '--state', stateA.path],
+        ...['serve-content', '--port', '0', '--max-upload-mb', '2'],
+      ]);
+      addTearDown(process.kill);
+      final errors = process.stderr.transform(utf8.decoder).join();
+      final listening = await process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .firstWhere(
+            (line) => line.contains('listening on'),
+            orElse: () => '',
+          );
+      if (listening.isEmpty) fail('Did not start: ${await errors}');
+      final url = RegExp(r'http://\S+').stringMatch(listening)!;
+
+      final drive = HttpContentSource(
+        '$url/drives/alpha/docs',
+        isWritable: true,
+      );
+      const mib = 1024 * 1024;
+      await drive.writeBytes('fits.bin', Uint8List(2 * mib));
+      expect(File(src.resolve('fits.bin')).lengthSync(), 2 * mib);
+      await expectLater(
+        drive.writeBytes('large.bin', Uint8List(2 * mib + 1)),
+        throwsA(isA<ProviderException>()),
+      );
+      expect(File(src.resolve('large.bin')).existsSync(), isFalse);
+
+      // Ctrl-C ends it normally, not with an error.
+      process.kill(ProcessSignal.sigint);
+      expect(
+        await process.exitCode.timeout(const Duration(seconds: 20)),
+        0,
+        reason: 'stderr: ${await errors}',
+      );
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('is documented with the default limit', () async {
+      final help = await Process.run(Platform.resolvedExecutable, [
+        ...['bin/omnydrive.dart', 'serve-content', '--help'],
+      ]);
+      expect(help.exitCode, 0);
+      expect(
+        '${help.stdout}',
+        matches(RegExp(r'--max-upload-mb[^]*?defaults to "1024"')),
+      );
+    });
   });
 
   test('unknown command yields a usage error (exit 64)', () async {

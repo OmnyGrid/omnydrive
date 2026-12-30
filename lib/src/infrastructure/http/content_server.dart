@@ -2,11 +2,14 @@ import 'dart:convert';
 
 import 'package:omnyhub/omnyhub.dart'
     show
+        GzipPolicy,
+        GzipRequestBody,
         HttpTransport,
         HubRequest,
         HubResponse,
         OmnyHub,
         RouterService,
+        gzipBytesResponse,
         successEnvelope;
 
 import '../../domain/contracts/content_source.dart';
@@ -18,7 +21,6 @@ import '../../domain/value_objects/drive_id.dart';
 import '../../domain/value_objects/origin_uri.dart';
 import '../../shared/errors/domain_exception.dart';
 import '../../shared/errors/error_codes.dart';
-import '../../shared/utils/content_compression.dart';
 import '../../shared/version.dart';
 import '../providers/directory/local_content_source.dart';
 import 'drive_http.dart';
@@ -34,16 +36,28 @@ typedef DriveContentResolver = ContentSource Function(DriveRegistration drive);
 /// [HttpContentSource] consumes. Only directory drives are served; git drives
 /// are cloned from their own URL.
 class ContentServer {
+  /// The default [maxUploadBytes]: 1 GiB.
+  static const int defaultMaxUploadBytes = 1024 * 1024 * 1024;
+
   final DriveRegistry published;
   final DriveContentResolver _resolve;
-  final ContentCompression _compression;
+  final GzipPolicy _compression;
+
+  /// The largest file accepted from a peer, in bytes. A larger one is refused
+  /// with status `413`.
+  ///
+  /// An upload is held in memory until it is written, and a small compressed one
+  /// can expand to a thousand times its size. So the limit is for the file
+  /// itself, not only for what is sent.
+  final int maxUploadBytes;
 
   ContentServer(
     this.published, {
     DriveContentResolver? resolveContent,
-    ContentCompression? compression,
+    GzipPolicy? compression,
+    this.maxUploadBytes = defaultMaxUploadBytes,
   }) : _resolve = resolveContent ?? _localResolver,
-       _compression = compression ?? ContentCompression.standard;
+       _compression = compression ?? GzipPolicy.standard;
 
   /// The omnyhub service exposing the content routes.
   RouterService buildService() => RouterService(name: 'content')
@@ -89,17 +103,12 @@ class ContentServer {
   ) async {
     final source = await _sourceFor(params, writable: false);
     final manifest = await source.manifest();
-    final bytes = utf8.encode(jsonEncode(manifest.toJson()));
-    const contentType = 'application/json; charset=utf-8';
-    if (ContentCompression.acceptsGzip(request.header('accept-encoding')) &&
-        _compression.shouldCompressBytes(bytes.length)) {
-      return HubResponse.bytes(
-        _compression.encode(bytes),
-        contentType: contentType,
-        headers: {'content-encoding': 'gzip'},
-      );
-    }
-    return HubResponse.bytes(bytes, contentType: contentType);
+    return gzipBytesResponse(
+      request,
+      utf8.encode(jsonEncode(manifest.toJson())),
+      policy: _compression,
+      contentType: 'application/json; charset=utf-8',
+    );
   }
 
   Future<HubResponse> _readFile(
@@ -108,17 +117,12 @@ class ContentServer {
   ) async {
     final source = await _sourceFor(params, writable: false);
     final path = params['path']!;
-    final bytes = await source.readBytes(path);
-    const contentType = 'application/octet-stream';
-    if (ContentCompression.acceptsGzip(request.header('accept-encoding')) &&
-        _compression.shouldCompress(path, bytes.length)) {
-      return HubResponse.bytes(
-        _compression.encode(bytes),
-        contentType: contentType,
-        headers: {'content-encoding': 'gzip'},
-      );
-    }
-    return HubResponse.bytes(bytes, contentType: contentType);
+    return gzipBytesResponse(
+      request,
+      await source.readBytes(path),
+      policy: _compression,
+      path: path,
+    );
   }
 
   Future<HubResponse> _writeFile(
@@ -126,10 +130,8 @@ class ContentServer {
     Map<String, String> params,
   ) async {
     final source = await _sourceFor(params, writable: true);
-    var bytes = await request.readBytes();
-    if (ContentCompression.isGzip(request.header('content-encoding'))) {
-      bytes = ContentCompression.decode(bytes);
-    }
+    // Checks all of it first: an invalid or cut-off upload writes nothing.
+    final bytes = await request.readDecodedBytes(maxLength: maxUploadBytes);
     await source.writeBytes(
       params['path']!,
       bytes,

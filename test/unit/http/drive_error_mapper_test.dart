@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:omnydrive/src/infrastructure/http/drive_http.dart';
 import 'package:omnydrive/src/shared/errors/domain_exception.dart';
 import 'package:omnyhub/omnyhub.dart'
-    show HubRequest, HubResponse, TransportProtocol;
+    show AppException, HubRequest, HubResponse, TransportProtocol;
 import 'package:test/test.dart';
 
 HubRequest get req => HubRequest(
@@ -42,6 +42,22 @@ void main() {
         (jsonDecode(await res.readAsString())['error'] as Map)['code'],
         'drive_not_found',
       );
+    });
+
+    test('keeps the status of an omnyhub exception', () async {
+      final handler = driveErrorMapper()(
+        (_) async => throw const AppException(
+          code: 'payload_too_large',
+          message: 'too large',
+          statusCode: 413,
+        ),
+      );
+      final res = await handler(req);
+      expect(res.statusCode, 413);
+      expect(jsonDecode(await res.readAsString()), {
+        'success': false,
+        'error': {'code': 'payload_too_large', 'message': 'too large'},
+      });
     });
 
     test('maps an unexpected error to a 500 envelope', () async {

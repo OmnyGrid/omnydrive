@@ -82,7 +82,9 @@ class StructuredLogger implements Logger {
         'msg': message,
         ..._baseContext,
         ...context,
-      }),
+        // A context often holds an exception or a date. Logging must not fail
+        // because of that.
+      }, toEncodable: (value) => '$value'),
     );
   }
 

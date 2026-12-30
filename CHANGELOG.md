@@ -1,3 +1,50 @@
+## 1.13.0
+
+- **The gzip code moved to [omnyhub](https://pub.dev/packages/omnyhub), which is
+  now required as `^1.11.0`.** Other packages can use it there. Nothing has to
+  change in code that uses `ContentCompression`: it is now a thin subclass of
+  omnyhub's `GzipPolicy`, which both libraries export and every `compression:`
+  parameter accepts. Older and newer clients and servers work together.
+- **Uploads have a limit of 1 GiB per file**, before and after decompression. An
+  upload is held in memory until it is written, and a request of a few hundred
+  kilobytes could expand to hundreds of megabytes. Change it with
+  `ContentServer(maxUploadBytes: …)` or `serve-content --max-upload-mb`. A larger
+  file is refused with `413`, compressed or not.
+- **Fixed damaged gzip uploads being stored.** A cut-off upload was written as a
+  much shorter file and answered with success. It now gets `400` and leaves the
+  file untouched. Invalid gzip data gets `400` instead of `500`, and an unknown
+  `Content-Encoding` gets `415` instead of being stored still encoded.
+  - Several gzip streams joined together as one upload get `400` too, and so do
+    zlib data and an empty body that are labelled `gzip`. omnydrive never sends
+    these, so it only matters for uploads by other software.
+- **Fixed gzip files with another extension being unpacked by some clients.** A
+  gzip file named `backup.dat`, for example, was compressed again to send it, and
+  a client with its own `http.Client()` then unpacked it twice. The content
+  server no longer compresses gzip data.
+- Content responses respect a client that refuses gzip (`gzip;q=0`) and carry
+  `Vary: Accept-Encoding`, so that a cache between them does not mix them up.
+- A damaged gzip download throws a `ProviderException`, also where it used to
+  return a shorter file.
+- Errors that omnyhub raises keep their status and code in both servers. They
+  used to become `500`.
+- **Fixed cloned programs losing their executable bit** on macOS and Linux. The
+  first sync afterwards also counted them as changed.
+- **Fixed `omnydrive mounts` showing `clean` for a mount in conflict.** The
+  mount registry now gets the `conflicted` status too.
+- Fixed `omnydrive` ending with a stack trace if the hub cannot be reached, a
+  server cannot start, or `--port` or `--hub` is not valid. It now prints one
+  line, or the usage.
+- Fixed `sync` reporting `0 change(s)` after it pulled git commits.
+- Fixed `MountedDrive.applyRemote`:
+  - For a directory, it deleted local files that the drive's filter leaves out,
+    failed on read-only mounts, and lost the executable bit.
+  - For git, it failed for a local branch `x` if the origin has no `x` but, for
+    example, `feature/x`. The cause was `GitCli.remoteHasBranch`.
+- `StructuredLogger` logs values that JSON has no form for, such as exceptions
+  and dates, as text. It used to throw.
+- Dependencies: `crypto: ^3.0.8`, `http: ^1.7.0`; dev:
+  `dependency_validator: ^5.1.1`, `test: ^1.34.0`.
+
 ## 1.12.4
 
 - **Require [omnyhub](https://pub.dev/packages/omnyhub) `^1.9.2`.** Its

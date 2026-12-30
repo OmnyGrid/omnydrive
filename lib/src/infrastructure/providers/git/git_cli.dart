@@ -162,7 +162,8 @@ class GitCli {
     GitCredential? credential,
   }) async {
     final res = await run(
-      ['ls-remote', '--heads', remote, branch],
+      // The full name: git also matches `x` with the end of `feature/x`.
+      ['ls-remote', '--heads', remote, 'refs/heads/$branch'],
       workingDirectory: path,
       credential: credential,
     );

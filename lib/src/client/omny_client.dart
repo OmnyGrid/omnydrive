@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:omnyhub/omnyhub_gzip.dart' show GzipPolicy;
 
 import '../application/enrollment.dart';
 import '../domain/contracts/content_source.dart';
@@ -10,7 +11,6 @@ import '../domain/value_objects/drive_id.dart';
 import '../domain/value_objects/endpoint_id.dart';
 import '../infrastructure/http/http_content_source.dart';
 import '../infrastructure/http/http_drive_hub.dart';
-import '../shared/utils/content_compression.dart';
 
 /// A thin, high-level client for talking to a running OmnyDrive hub and the
 /// endpoint content servers it routes to.
@@ -33,7 +33,7 @@ class OmnyClient {
   final HttpDriveHub _hub;
   final http.Client _http;
   final bool _ownsClient;
-  final ContentCompression _compression;
+  final GzipPolicy _compression;
 
   /// Connects to the hub at [hubUrl]. When no [client] is supplied an
   /// internally-owned client is created and closed by [close].
@@ -45,14 +45,14 @@ class OmnyClient {
   factory OmnyClient(
     String hubUrl, {
     http.Client? client,
-    ContentCompression? compression,
+    GzipPolicy? compression,
   }) {
     final shared = client ?? HttpContentSource.defaultClient();
     return OmnyClient._(
       HttpDriveHub(hubUrl, client: shared),
       shared,
       client == null,
-      compression ?? ContentCompression.standard,
+      compression ?? GzipPolicy.standard,
     );
   }
 

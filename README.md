@@ -159,6 +159,12 @@ Endpoint state (identity, credentials, mounts) is persisted under `--state`
 (default `~/.omnydrive`). Exit codes map to error categories (2 = validation,
 3 = not found, 4 = unauthorized, 5 = access denied, 6 = conflict, …).
 
+`serve-content` refuses files above 1 GiB from peers, since an upload is held in
+memory until it is written. Change the limit with `--max-upload-mb`, or with
+`ContentServer(maxUploadBytes: …)` in code. It applies to each upload, which can
+take up to about twice its size in memory for a moment, so set it lower if you
+do not trust every peer.
+
 #### Publishing a subset of a directory
 
 `publish` can expose only part of a directory tree with repeatable

@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:omnyhub/omnyhub_gzip.dart' show GzipPolicy;
 
 import '../../application/provider_registry.dart';
 import '../../domain/contracts/content_source.dart';
@@ -7,7 +8,6 @@ import '../../domain/value_objects/endpoint_id.dart';
 import '../../domain/value_objects/origin_uri.dart';
 import '../../domain/value_objects/path_filter.dart';
 import '../../shared/utils/clock.dart';
-import '../../shared/utils/content_compression.dart';
 import '../providers/directory/directory_provider.dart';
 import '../providers/git/git_cli.dart';
 import '../providers/git/git_provider.dart';
@@ -23,7 +23,7 @@ ProviderRegistry networkedProviderRegistry({
   GitCli git = const GitCli(),
   GitCredentialResolver? credentials,
   Clock? clock,
-  ContentCompression? compression,
+  GzipPolicy? compression,
 }) {
   final httpClient = client ?? HttpContentSource.defaultClient();
 
