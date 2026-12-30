@@ -117,11 +117,42 @@ void main() {
     });
 
     test('shows 12 bars at most, and how many more there are', () {
-      for (var i = 0; i < 15; i++) {
-        progress.report(item('f$i', ProgressItemState.started, total: 15));
+      void start(int from, int to) {
+        for (var i = from; i < to; i++) {
+          progress.report(item('f$i', ProgressItemState.started, total: 15));
+        }
       }
+
+      start(0, 12);
+      expect(screen(), hasLength(13));
+      expect(screen()[11], endsWith('  f11'));
+      start(12, 15);
       expect(screen(), hasLength(14));
       expect(screen()[12], '  …and 3 more');
+    });
+
+    test('starts from nothing, and fills a bar from empty to full', () {
+      progress.report(
+        const ProgressEvent(phase: ProgressPhase.done, message: 'Up to date'),
+      );
+      expect(screen(), ['  0/0 files  •  0 B sent']);
+      for (final (sent, size, bar) in [
+        (0, 1, '[--------------------]   0%'),
+        (1, 1, '[####################] 100%'),
+        (3, 1, '[####################] 100%'), // more than announced
+        (0, 0, '[--------------------]  --%'), // an empty file
+      ]) {
+        progress.report(
+          item('a', ProgressItemState.started, sent: sent, wire: size),
+        );
+        expect(screen().first, '  xfer $bar  a', reason: '$sent of $size');
+      }
+    });
+
+    test('shortens a path only if it is too long', () {
+      final fits = 'x' * 44;
+      progress.report(item(fits, ProgressItemState.started));
+      expect(screen().first, endsWith('  $fits'));
     });
 
     test('shortens a long path from the left', () {
@@ -211,8 +242,9 @@ void main() {
     const metrics = SyncMetrics(
       bytesTransferred: 1024,
       bytesOnWire: 1023,
-      transferredPaths: ['a', 'b'],
-      copiedPaths: ['c'],
+      transferredPaths: ['a'],
+      copiedPaths: ['b'],
+      removedPaths: ['c'],
     );
 
     test('lists the paths only if asked', () {
@@ -222,8 +254,9 @@ void main() {
       ).printReport(result(metrics: metrics));
       final summary = [
         startsWith('Synced: '),
-        '  transferred: 2 file(s)  (1.0 KB raw, 1023 B on-wire)',
+        '  transferred: 1 file(s)  (1.0 KB raw, 1023 B on-wire)',
         '  copied (dedup): 1 file(s)',
+        '  removed: 1 file(s)',
       ];
       expect(out.lines, summary);
 
@@ -235,8 +268,33 @@ void main() {
       ).printReport(result(metrics: metrics));
       expect(out.lines, [
         ...summary,
-        ...['  transferred:', '    a', '    b', '  copied:', '    c'],
+        ...['  transferred:', '    a', '  copied:', '    b'],
+        ...['  removed:', '    c'],
       ]);
+    });
+
+    test('gives sizes in the unit that fits', () {
+      const tib = 1024 * 1024 * 1024 * 1024;
+      for (final (bytes, text) in [
+        (0, '0 B'),
+        (1023, '1023 B'),
+        (1024, '1.0 KB'),
+        (100 * 1024 * 1024, '100.0 MB'),
+        (5 * tib ~/ 1024, '5.0 GB'),
+        (2 * tib, '2.0 TB'),
+        (3000 * tib, '3000.0 TB'),
+      ]) {
+        out = CapturedOutput();
+        SyncProgressRenderer(out: out, live: false).printReport(
+          result(
+            metrics: SyncMetrics(
+              bytesTransferred: bytes,
+              transferredPaths: const ['a'],
+            ),
+          ),
+        );
+        expect(out.text, contains('($text raw, '));
+      }
     });
   });
 }
