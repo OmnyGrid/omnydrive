@@ -167,8 +167,15 @@ class ServeContentCommand extends _BaseCommand {
   ServeContentCommand() {
     argParser
       ..addOption('host', defaultsTo: 'localhost')
-      ..addOption('port', defaultsTo: '8080');
+      ..addOption('port', defaultsTo: '8080')
+      ..addOption(
+        'max-upload-mb',
+        help: 'Largest file accepted from a peer, in MiB.',
+        defaultsTo: '${ContentServer.defaultMaxUploadBytes ~/ _bytesPerMiB}',
+      );
   }
+
+  static const int _bytesPerMiB = 1024 * 1024;
 
   @override
   String get name => 'serve-content';
@@ -178,11 +185,19 @@ class ServeContentCommand extends _BaseCommand {
 
   @override
   Future<int> run() async {
+    final maxUploadMiB = int.tryParse(argResults!['max-upload-mb'] as String);
+    if (maxUploadMiB == null || maxUploadMiB < 1) {
+      usageException('--max-upload-mb must be a whole number above 0.');
+    }
     final published = FileDriveRegistry(EndpointConfig.drivesPath(stateDir));
-    final server = await ContentServer(published).serve(
-      address: argResults!['host'] as String,
-      port: int.parse(argResults!['port'] as String),
-    );
+    final server =
+        await ContentServer(
+          published,
+          maxUploadBytes: maxUploadMiB * _bytesPerMiB,
+        ).serve(
+          address: argResults!['host'] as String,
+          port: int.parse(argResults!['port'] as String),
+        );
     return _serveUntilInterrupted(server, 'omnydrive content');
   }
 }

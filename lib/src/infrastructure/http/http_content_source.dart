@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:omnyhub/omnyhub.dart' show GzipPolicy, HubException;
 
 import '../../domain/contracts/content_source.dart';
 import '../../domain/entities/file_manifest.dart';
 import '../../domain/value_objects/content_hash.dart';
 import '../../shared/errors/domain_exception.dart';
-import '../../shared/utils/content_compression.dart';
 import '../../shared/version.dart';
 import 'api_errors.dart';
 
@@ -33,7 +33,7 @@ class HttpContentSource implements ContentSource {
   final http.Client _client;
 
   /// The compression policy applied to writes and advertised on reads.
-  final ContentCompression _compression;
+  final GzipPolicy _compression;
 
   /// Caches the one-time server capability probe for [supportsCopy], so a
   /// transfer pays at most one `/version` round trip.
@@ -46,10 +46,10 @@ class HttpContentSource implements ContentSource {
     String base, {
     http.Client? client,
     this.isWritable = false,
-    ContentCompression? compression,
+    GzipPolicy? compression,
   }) : base = base.endsWith('/') ? base.substring(0, base.length - 1) : base,
        _client = client ?? defaultClient(),
-       _compression = compression ?? ContentCompression.standard;
+       _compression = compression ?? GzipPolicy.standard;
 
   /// The client used when none is injected.
   ///
@@ -142,13 +142,21 @@ class HttpContentSource implements ContentSource {
   /// correct regardless of the injected client: Dart's default `IOClient`
   /// transparently uncompresses the body yet keeps the `content-encoding`
   /// header, so keying on the header alone would double-decode — the magic-byte
-  /// check ([ContentCompression.looksGzipped]) guards against that.
+  /// check ([GzipPolicy.looksGzipped]) guards against that. It would be fooled by
+  /// a file that is gzip itself, so [ContentServer] sends those as they are.
+  ///
+  /// There is no size limit: the caller asked for this file, whatever its size.
   List<int> _decoded(http.Response response) {
     final bytes = response.bodyBytes;
-    return ContentCompression.isGzip(response.headers['content-encoding']) &&
-            ContentCompression.looksGzipped(bytes)
-        ? ContentCompression.decode(bytes)
-        : bytes;
+    if (!GzipPolicy.isGzip(response.headers['content-encoding']) ||
+        !GzipPolicy.looksGzipped(bytes)) {
+      return bytes;
+    }
+    try {
+      return GzipPolicy.decode(bytes, maxLength: null);
+    } on HubException catch (e) {
+      throw ProviderException('Invalid response from $base: ${e.message}');
+    }
   }
 
   @override

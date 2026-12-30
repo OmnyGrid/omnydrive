@@ -1,3 +1,30 @@
+## 1.13.0
+
+- **The gzip code moved to [omnyhub](https://pub.dev/packages/omnyhub), which is
+  now required as `^1.11.0`.** Other packages can use it there. Nothing has to
+  change in code that uses `ContentCompression`: it is now a thin subclass of
+  omnyhub's `GzipPolicy`, which both libraries export and every `compression:`
+  parameter accepts. Older and newer clients and servers work together.
+- **Uploads have a limit of 1 GiB per file**, before and after decompression. An
+  upload is held in memory until it is written, and a request of a few hundred
+  kilobytes could expand to hundreds of megabytes. Change it with
+  `ContentServer(maxUploadBytes: …)` or `serve-content --max-upload-mb`. A larger
+  file is refused with `413`, compressed or not.
+- **Fixed damaged gzip uploads being stored.** A cut-off upload was written as a
+  much shorter file and answered with success. It now gets `400` and leaves the
+  file untouched. Invalid gzip data gets `400` instead of `500`, and an unknown
+  `Content-Encoding` gets `415` instead of being stored still encoded.
+- **Fixed gzip files with another extension being unpacked by some clients.** A
+  gzip file named `backup.dat`, for example, was compressed again to send it, and
+  a client with its own `http.Client()` then unpacked it twice. The content
+  server no longer compresses gzip data.
+- Content responses respect a client that refuses gzip (`gzip;q=0`) and carry
+  `Vary: Accept-Encoding`, so that a cache between them does not mix them up.
+- A damaged gzip download throws a `ProviderException`, also where it used to
+  return a shorter file.
+- Errors that omnyhub raises keep their status and code in both servers. They
+  used to become `500`.
+
 ## 1.12.4
 
 - **Require [omnyhub](https://pub.dev/packages/omnyhub) `^1.9.2`.** Its
