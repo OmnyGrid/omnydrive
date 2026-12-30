@@ -171,6 +171,54 @@ void main() {
       expectNothingStored('y.txt');
     });
 
+    test('what is labelled gzip must be exactly one gzip stream', () async {
+      final data = utf8.encode(text);
+      final whole = gzip.encode(data);
+      final changed = [...whole]..[whole.length ~/ 2] ^= 0xff;
+      for (final (name, body) in [
+        ('plain', data),
+        ('zlib', zlib.encode(data)),
+        ('empty', <int>[]),
+        ('joined', [...whole, ...whole]),
+        ('changed', changed),
+        ('without-its-last-byte', whole.sublist(0, whole.length - 1)),
+      ]) {
+        final response = await put('$name.txt', body);
+        expect(response.statusCode, 400, reason: name);
+        expect(errorCode(response), 'validation_error', reason: name);
+        expectNothingStored('$name.txt');
+      }
+    });
+
+    test('an empty file can be uploaded, compressed or not', () async {
+      expect((await put('a.txt', const [], encoding: null)).statusCode, 204);
+      expect((await put('b.txt', gzip.encode(const []))).statusCode, 204);
+      for (final name in ['a.txt', 'b.txt']) {
+        expect(File(origin.resolve(name)).lengthSync(), 0, reason: name);
+      }
+    });
+
+    test('a refused one does not harm the uploads next to it', () async {
+      final good = gzip.encode(utf8.encode(text));
+      final above = gzip.encode(Uint8List(maxUploadBytes + 1));
+      final statuses = await Future.wait([
+        for (var i = 0; i < 12; i++)
+          put(
+            'file$i.txt',
+            i.isEven ? good : above,
+          ).then((response) => response.statusCode),
+      ]);
+      expect(statuses, [for (var i = 0; i < 12; i++) i.isEven ? 204 : 413]);
+      for (var i = 0; i < 12; i += 2) {
+        expect(await File(origin.resolve('file$i.txt')).readAsString(), text);
+      }
+    });
+
+    test('the default limit is 1 GiB', () {
+      final standard = ContentServer(InMemoryDriveRegistry());
+      expect(standard.maxUploadBytes, 1073741824);
+    });
+
     test('the limit holds for what is sent and what it unpacks to', () async {
       final atLimit = Uint8List(maxUploadBytes);
       final above = Uint8List(maxUploadBytes + 1);
@@ -209,26 +257,56 @@ void main() {
     });
   });
 
-  test('a cut-off download is an error, not a shorter file', () async {
-    final whole = gzip.encode(utf8.encode(text));
-    final broken = OmnyHub(
-      transports: [HttpTransport.http(address: '127.0.0.1', port: 0)],
-    );
-    await broken.registerService(
-      RouterService(name: 'broken')..get(
-        '/files/a.txt',
-        (r, p) async => HubResponse.bytes(
-          whole.sublist(0, whole.length ~/ 2),
-          headers: {'content-encoding': 'gzip'},
-        ),
-      ),
-    );
-    await broken.start();
-    addTearDown(broken.stop);
-    await expectLater(
-      HttpContentSource('http://127.0.0.1:${broken.port}').readBytes('a.txt'),
-      throwsA(isA<ProviderException>()),
-    );
+  group('downloads from another server', () {
+    /// Serves [body], labelled gzip, as the file `a.dat` and as the manifest.
+    Future<HttpContentSource> sourceServing(List<int> body) async {
+      final other = OmnyHub(
+        transports: [HttpTransport.http(address: '127.0.0.1', port: 0)],
+      );
+      Future<HubResponse> answer(_, _) async =>
+          HubResponse.bytes(body, headers: {'content-encoding': 'gzip'});
+      await other.registerService(
+        RouterService(name: 'other')
+          ..get('/files/a.dat', answer)
+          ..get('/manifest', answer),
+      );
+      await other.start();
+      addTearDown(other.stop);
+      return HttpContentSource('http://127.0.0.1:${other.port}');
+    }
+
+    test('damaged data is an error, not a shorter file', () async {
+      final whole = gzip.encode(utf8.encode(text));
+      for (final (name, body) in [
+        ('cut off', whole.sublist(0, whole.length ~/ 2)),
+        ('changed', [...whole]..[whole.length ~/ 2] ^= 0xff),
+      ]) {
+        final source = await sourceServing(body);
+        for (final read in [
+          () => source.readBytes('a.dat'),
+          () => source.manifest(),
+        ]) {
+          await expectLater(
+            read(),
+            throwsA(
+              isA<ProviderException>().having(
+                (e) => e.message,
+                'message',
+                contains(source.base),
+              ),
+            ),
+            reason: name,
+          );
+        }
+      }
+    });
+
+    test('a gzip file from a 1.12.4 server arrives intact', () async {
+      // That version compressed it once more to send it.
+      final data = archive();
+      final source = await sourceServing(gzip.encode(data));
+      expect(await source.readBytes('a.dat'), data);
+    });
   });
 
   test('takes the policy of omnyhub as well as its own', () async {

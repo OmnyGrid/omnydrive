@@ -396,7 +396,26 @@ void main() {
         throwsA(isA<ProviderException>()),
       );
       expect(File(src.resolve('large.bin')).existsSync(), isFalse);
+
+      // Ctrl-C ends it normally, not with an error.
+      process.kill(ProcessSignal.sigint);
+      expect(
+        await process.exitCode.timeout(const Duration(seconds: 20)),
+        0,
+        reason: 'stderr: ${await errors}',
+      );
     }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('is documented with the default limit', () async {
+      final help = await Process.run(Platform.resolvedExecutable, [
+        ...['bin/omnydrive.dart', 'serve-content', '--help'],
+      ]);
+      expect(help.exitCode, 0);
+      expect(
+        '${help.stdout}',
+        matches(RegExp(r'--max-upload-mb[^]*?defaults to "1024"')),
+      );
+    });
   });
 
   test('unknown command yields a usage error (exit 64)', () async {
