@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
-import 'package:omnyhub/omnyhub.dart' show GzipPolicy, HubException;
+import 'package:omnyhub/omnyhub_gzip.dart' show GzipPolicy, HubException;
 
 import '../../domain/contracts/content_source.dart';
 import '../../domain/entities/file_manifest.dart';

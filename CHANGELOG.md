@@ -14,8 +14,9 @@
   much shorter file and answered with success. It now gets `400` and leaves the
   file untouched. Invalid gzip data gets `400` instead of `500`, and an unknown
   `Content-Encoding` gets `415` instead of being stored still encoded.
-  - Several gzip streams joined together as one upload get `400` too. omnydrive
-    never sends that, so it only matters for uploads by other software.
+  - Several gzip streams joined together as one upload get `400` too, and so do
+    zlib data and an empty body that are labelled `gzip`. omnydrive never sends
+    these, so it only matters for uploads by other software.
 - **Fixed gzip files with another extension being unpacked by some clients.** A
   gzip file named `backup.dat`, for example, was compressed again to send it, and
   a client with its own `http.Client()` then unpacked it twice. The content

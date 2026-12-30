@@ -1,5 +1,5 @@
 import 'package:http/http.dart' as http;
-import 'package:omnyhub/omnyhub.dart' show GzipPolicy;
+import 'package:omnyhub/omnyhub_gzip.dart' show GzipPolicy;
 
 import '../application/enrollment.dart';
 import '../domain/contracts/content_source.dart';

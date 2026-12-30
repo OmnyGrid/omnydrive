@@ -60,4 +60,4 @@ export 'src/shared/version.dart';
 
 // Compression policy (configurable; reusable by custom transports).
 export 'src/shared/utils/content_compression.dart';
-export 'package:omnyhub/omnyhub.dart' show GzipPolicy;
+export 'package:omnyhub/omnyhub_gzip.dart' show GzipPolicy;

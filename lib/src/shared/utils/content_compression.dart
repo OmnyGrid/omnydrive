@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:omnyhub/omnyhub.dart' show GzipPolicy;
+import 'package:omnyhub/omnyhub_gzip.dart' show GzipPolicy;
 
 /// The gzip policy for drive content: which files, uploads and manifests are
 /// worth compressing, and at what level.
