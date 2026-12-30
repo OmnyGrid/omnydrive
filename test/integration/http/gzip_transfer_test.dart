@@ -101,10 +101,8 @@ void main() {
         final response = await get(path, 'gzip');
         expect(response.headers['content-encoding'], 'gzip');
         expect(response.headers['vary'], 'Accept-Encoding');
-        expect(
-          response.headers['content-length'],
-          '${response.bodyBytes.length}',
-        );
+        // Gateways on omnyhub before 1.11.0 can not cope with one here.
+        expect(response.headers, isNot(contains('content-length')));
         expect(utf8.decode(gzip.decode(response.bodyBytes)), contains(content));
       });
     }
