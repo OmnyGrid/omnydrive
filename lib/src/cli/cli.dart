@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
-import 'package:omnyhub/omnyhub.dart' show OmnyHub;
+import 'package:http/http.dart' as http;
+import 'package:omnyhub/omnyhub.dart' show HubException, OmnyHub;
 import 'package:path/path.dart' as p;
 
 import '../application/local_drive_endpoint.dart';
@@ -69,6 +70,14 @@ Future<int> runOmnydrive(List<String> args) async {
   } on CliException catch (e) {
     stderr.writeln('Error: ${e.message}');
     return 1;
+  } on http.ClientException catch (e) {
+    // The hub or a peer can't be reached, or hung up.
+    stderr.writeln('Error: ${e.message} (${e.uri})');
+    return 1;
+  } on HubException catch (e) {
+    // The server can't start, for example because its port is taken.
+    stderr.writeln('Error: ${e.message}');
+    return 1;
   }
 }
 
@@ -119,33 +128,47 @@ abstract class _BaseCommand extends Command<int> {
   }
 }
 
-/// Blocks until the process receives SIGINT, then stops [server].
-Future<int> _serveUntilInterrupted(OmnyHub server, String label) async {
-  stdout.writeln(
-    '$label listening on http://${argHost(server)}:'
-    '${server.port}  (Ctrl-C to stop)',
-  );
-  final done = Completer<void>();
-  late final StreamSubscription sub;
-  sub = ProcessSignal.sigint.watch().listen((_) async {
+/// Base of the commands that run a server until Ctrl-C.
+abstract class _ServeCommand extends _BaseCommand {
+  _ServeCommand({required String defaultPort, Stream<Object?>? interrupts})
+    : _interrupts = interrupts {
+    argParser
+      ..addOption('host', defaultsTo: 'localhost')
+      ..addOption('port', defaultsTo: defaultPort);
+  }
+
+  /// What ends the server, or null for Ctrl-C. Tests pass their own, because a
+  /// real signal would end the test runner too.
+  final Stream<Object?>? _interrupts;
+
+  String get host => argResults!['host'] as String;
+
+  int get port {
+    final port = int.tryParse(argResults!['port'] as String);
+    if (port == null || port < 0 || port > 65535) {
+      usageException('--port must be a number from 0 to 65535.');
+    }
+    return port;
+  }
+
+  /// Blocks until interrupted, then stops [server].
+  Future<int> serveUntilInterrupted(OmnyHub server, String label) async {
+    stdout.writeln(
+      '$label listening on http://${argHost(server)}:'
+      '${server.port}  (Ctrl-C to stop)',
+    );
+    await (_interrupts ?? ProcessSignal.sigint.watch()).first;
     await server.stop();
-    await sub.cancel();
-    if (!done.isCompleted) done.complete();
-  });
-  await done.future;
-  return 0;
+    return 0;
+  }
 }
 
 /// The bound host of the hub's first transport (best-effort, for logging).
 Object argHost(OmnyHub server) =>
     server.transports.isEmpty ? 'localhost' : server.transports.first.address;
 
-class ServeHubCommand extends _BaseCommand {
-  ServeHubCommand() {
-    argParser
-      ..addOption('host', defaultsTo: 'localhost')
-      ..addOption('port', defaultsTo: '7070');
-  }
+class ServeHubCommand extends _ServeCommand {
+  ServeHubCommand({super.interrupts}) : super(defaultPort: '7070');
 
   @override
   String get name => 'serve';
@@ -155,24 +178,18 @@ class ServeHubCommand extends _BaseCommand {
   @override
   Future<int> run() async {
     final hub = LocalDriveHub();
-    final server = await HubServer(hub).serve(
-      address: argResults!['host'] as String,
-      port: int.parse(argResults!['port'] as String),
-    );
-    return _serveUntilInterrupted(server, 'omnydrive hub');
+    final server = await HubServer(hub).serve(address: host, port: port);
+    return serveUntilInterrupted(server, 'omnydrive hub');
   }
 }
 
-class ServeContentCommand extends _BaseCommand {
-  ServeContentCommand() {
-    argParser
-      ..addOption('host', defaultsTo: 'localhost')
-      ..addOption('port', defaultsTo: '8080')
-      ..addOption(
-        'max-upload-mb',
-        help: 'Largest file accepted from a peer, in MiB.',
-        defaultsTo: '${ContentServer.defaultMaxUploadBytes ~/ _bytesPerMiB}',
-      );
+class ServeContentCommand extends _ServeCommand {
+  ServeContentCommand({super.interrupts}) : super(defaultPort: '8080') {
+    argParser.addOption(
+      'max-upload-mb',
+      help: 'Largest file accepted from a peer, in MiB.',
+      defaultsTo: '${ContentServer.defaultMaxUploadBytes ~/ _bytesPerMiB}',
+    );
   }
 
   static const int _bytesPerMiB = 1024 * 1024;
@@ -190,15 +207,11 @@ class ServeContentCommand extends _BaseCommand {
       usageException('--max-upload-mb must be a whole number above 0.');
     }
     final published = FileDriveRegistry(EndpointConfig.drivesPath(stateDir));
-    final server =
-        await ContentServer(
-          published,
-          maxUploadBytes: maxUploadMiB * _bytesPerMiB,
-        ).serve(
-          address: argResults!['host'] as String,
-          port: int.parse(argResults!['port'] as String),
-        );
-    return _serveUntilInterrupted(server, 'omnydrive content');
+    final server = await ContentServer(
+      published,
+      maxUploadBytes: maxUploadMiB * _bytesPerMiB,
+    ).serve(address: host, port: port);
+    return serveUntilInterrupted(server, 'omnydrive content');
   }
 }
 
@@ -244,6 +257,12 @@ class LoginCommand extends _BaseCommand {
     }
 
     final hubUrl = _required('hub');
+    final hubUri = Uri.tryParse(hubUrl);
+    if (hubUri == null ||
+        !(hubUri.isScheme('http') || hubUri.isScheme('https')) ||
+        hubUri.host.isEmpty) {
+      usageException('--hub must be a URL such as http://hub.local:7070.');
+    }
     final id = _required('id');
     final serveUrl = _required('serve-url');
     final name = (argResults!['name'] as String?) ?? id;

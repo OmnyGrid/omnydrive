@@ -46,20 +46,25 @@ class DirectoryMountedDrive implements MountedDrive {
     );
 
     var done = 0;
+    void reportDone() => progress?.report(
+      ProgressEvent(
+        phase: ProgressPhase.transferring,
+        total: diff.allPaths.length,
+        completed: ++done,
+      ),
+    );
     for (final path in [...diff.added, ...diff.modified]) {
-      await local.writeBytes(path, await origin.readBytes(path));
-      done++;
-      progress?.report(
-        ProgressEvent(
-          phase: ProgressPhase.transferring,
-          total: diff.allPaths.length,
-          completed: done,
-        ),
+      await local.writeBytes(
+        path,
+        await origin.readBytes(path),
+        executable: target.entries[path]!.executable,
       );
+      reportDone();
     }
     for (final path in diff.removed) {
       await local.delete(path);
-      done++;
+      reportDone();
     }
+    progress?.phase(ProgressPhase.done, 'Pulled');
   }
 }

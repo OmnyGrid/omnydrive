@@ -132,7 +132,11 @@ class DirectoryProvider implements DriveProvider {
       );
       var done = 0;
       for (final path in manifest.sortedPaths) {
-        await localWritable.writeBytes(path, await origin.readBytes(path));
+        await localWritable.writeBytes(
+          path,
+          await origin.readBytes(path),
+          executable: manifest.entries[path]!.executable,
+        );
         done++;
         progress?.report(
           ProgressEvent(
@@ -145,9 +149,13 @@ class DirectoryProvider implements DriveProvider {
     }
 
     progress?.phase(ProgressPhase.done, 'Materialized');
+    // As in [synchronizer]: always writable, because a pull also writes to a
+    // read-only mount, and filtered, because a pull would otherwise delete the
+    // local files that the drive leaves out.
     final localSource = LocalContentSource(
       dest.value,
-      isWritable: drive.accessMode.isReadWrite,
+      isWritable: true,
+      filter: drive.filter,
     );
     final baselineRef = (await origin.manifest()).hash();
     return DirectoryMountedDrive(

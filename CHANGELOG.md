@@ -27,6 +27,21 @@
   return a shorter file.
 - Errors that omnyhub raises keep their status and code in both servers. They
   used to become `500`.
+- **Fixed cloned programs losing their executable bit** on macOS and Linux. The
+  first sync afterwards also counted them as changed.
+- **Fixed `omnydrive mounts` showing `clean` for a mount in conflict.** The
+  mount registry now gets the `conflicted` status too.
+- Fixed `omnydrive` ending with a stack trace if the hub cannot be reached, a
+  server cannot start, or `--port` or `--hub` is not valid. It now prints one
+  line, or the usage.
+- Fixed `sync` reporting `0 change(s)` after it pulled git commits.
+- Fixed `MountedDrive.applyRemote`:
+  - For a directory, it deleted local files that the drive's filter leaves out,
+    failed on read-only mounts, and lost the executable bit.
+  - For git, it failed for a local branch `x` if the origin has no `x` but, for
+    example, `feature/x`. The cause was `GitCli.remoteHasBranch`.
+- `StructuredLogger` logs values that JSON has no form for, such as exceptions
+  and dates, as text. It used to throw.
 - Dependencies: `crypto: ^3.0.8`, `http: ^1.7.0`; dev:
   `dependency_validator: ^5.1.1`, `test: ^1.34.0`.
 

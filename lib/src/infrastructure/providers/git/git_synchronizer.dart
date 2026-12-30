@@ -110,13 +110,16 @@ class GitSynchronizer implements Synchronizer {
       // Fetch the checked-out branch by name and fast-forward to FETCH_HEAD, so
       // a pull works even when `origin/<branch>` is not a local remote-tracking
       // ref (e.g. a shallow/single-branch clone, or a branch fetched by name).
+      final oldSha = await git.revParse(path);
       await git.fetch(path, branch: branch, credential: credential);
       await git.mergeFastForward(path, 'FETCH_HEAD');
       final newSha = await git.revParse(path);
+      // The plan can't know these: it is made before the commits are fetched.
+      final changed = await git.changedFiles(path, from: oldSha, to: newSha);
       stopwatch.stop();
       return SyncResult(
         newRef: SyncRef.git(newSha),
-        appliedChanges: plan.changedPaths.length,
+        appliedChanges: changed.length,
         status: SyncStatus.clean,
         metrics: SyncMetrics(duration: stopwatch.elapsed),
       );

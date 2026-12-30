@@ -281,13 +281,7 @@ class LocalDriveEndpoint implements DriveEndpoint {
         origin: originRef,
       );
       if (conflict != null) {
-        await syncStates.save(
-          mid,
-          state.copyWith(
-            status: SyncStatus.conflicted,
-            lastSyncedAt: _clock.now(),
-          ),
-        );
+        await _saveConflicted(info, state);
         throw ConflictDetectedException(conflict);
       }
     }
@@ -307,13 +301,7 @@ class LocalDriveEndpoint implements DriveEndpoint {
         progress: progress,
       );
     } on ConflictDetectedException {
-      await syncStates.save(
-        mid,
-        state.copyWith(
-          status: SyncStatus.conflicted,
-          lastSyncedAt: _clock.now(),
-        ),
-      );
+      await _saveConflicted(info, state);
       rethrow;
     }
 
@@ -329,6 +317,18 @@ class LocalDriveEndpoint implements DriveEndpoint {
   }
 
   // --- Helpers --------------------------------------------------------------
+
+  /// Records that [info] is in conflict, keeping its baseline. Used by
+  /// [syncMount] wherever it refuses to sync. The mount is saved too, because
+  /// that is where `omnydrive mounts` reads the status from.
+  Future<void> _saveConflicted(MountInfo info, SyncState state) async {
+    final conflicted = state.copyWith(
+      status: SyncStatus.conflicted,
+      lastSyncedAt: _clock.now(),
+    );
+    await syncStates.save(info.id, conflicted);
+    await mounts.save(info.copyWith(syncState: conflicted));
+  }
 
   /// Re-points [drive] at a network [origin] under a (possibly narrower)
   /// [accessMode], preserving its identity and capabilities.
