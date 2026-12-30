@@ -27,6 +27,8 @@
   return a shorter file.
 - Errors that omnyhub raises keep their status and code in both servers. They
   used to become `500`.
+- Dependencies: `crypto: ^3.0.8`, `http: ^1.7.0`; dev:
+  `dependency_validator: ^5.1.1`, `test: ^1.34.0`.
 
 ## 1.12.4
 
